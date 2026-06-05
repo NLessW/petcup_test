@@ -115,20 +115,38 @@ function buildPositionPacket(id, position) {
 // 페트컵 제어 (COM8 RS-485)
 // ========================================
 
+function bytesToHex(bytes) {
+    return Array.from(bytes)
+        .map((byte) => byte.toString(16).padStart(2, '0').toUpperCase())
+        .join(' ');
+}
+
+function getPetcupLineEnding() {
+    const lineEnding = document.getElementById('petcupLineEnding')?.value || 'crlf';
+    if (lineEnding === 'none') return '';
+    if (lineEnding === 'cr') return '\r';
+    if (lineEnding === 'lf') return '\n';
+    return '\r\n';
+}
+
 async function connectPetcup() {
     try {
         petcupPort = await navigator.serial.requestPort();
-        await petcupPort.open({ baudRate: 9600 });
+        await petcupPort.open({
+            baudRate: 9600,
+            dataBits: 8,
+            stopBits: 1,
+            parity: 'none',
+            flowControl: 'none',
+        });
 
-        const textDecoder = new TextDecoderStream();
-        const readableStreamClosed = petcupPort.readable.pipeTo(textDecoder.writable);
-        petcupReader = textDecoder.readable.getReader();
+        petcupReader = petcupPort.readable.getReader();
         petcupWriter = petcupPort.writable.getWriter();
 
         document.getElementById('connectPetcupBtn').disabled = true;
         document.getElementById('disconnectPetcupBtn').disabled = false;
         document.getElementById('petcupStatus').textContent = '연결됨';
-        log('[페트컵] 포트 연결 성공');
+        log('[페트컵] 포트 연결 성공 (9600 baud, 8N1, flow control none)');
 
         readPetcupData();
     } catch (error) {
@@ -140,10 +158,12 @@ async function disconnectPetcup() {
     try {
         if (petcupReader) {
             await petcupReader.cancel();
+            petcupReader.releaseLock();
             petcupReader = null;
         }
         if (petcupWriter) {
             await petcupWriter.close();
+            petcupWriter.releaseLock();
             petcupWriter = null;
         }
         if (petcupPort) {
@@ -162,23 +182,29 @@ async function disconnectPetcup() {
 
 async function readPetcupData() {
     let buffer = '';
+    const decoder = new TextDecoder();
     try {
         while (true) {
             const { value, done } = await petcupReader.read();
             if (done) break;
+            if (!value || value.length === 0) continue;
 
-            buffer += value;
+            log(`[페트컵 RX HEX] ${bytesToHex(value)}`);
+
+            buffer += decoder.decode(value, { stream: true });
             let newlineIndex;
-            while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
+            while ((newlineIndex = buffer.search(/[\r\n]/)) !== -1) {
                 const line = buffer.substring(0, newlineIndex).trim();
                 if (line.length > 0) {
-                    log('[페트컵] ' + line);
+                    log('[페트컵 RX TXT] ' + line);
                 }
-                buffer = buffer.substring(newlineIndex + 1);
+                buffer = buffer.substring(newlineIndex + 1).replace(/^[\r\n]+/, '');
             }
         }
     } catch (error) {
-        log('[페트컵] 수신 오류: ' + error.message);
+        if (petcupPort) {
+            log('[페트컵] 수신 오류: ' + error.message);
+        }
     }
 }
 
@@ -189,12 +215,24 @@ async function writeToPetcup(data) {
     }
     try {
         const encoder = new TextEncoder();
-        const encodedData = encoder.encode(data + '\n');
+        const encodedData = encoder.encode(data + getPetcupLineEnding());
+        log(`[페트컵 TX HEX] ${bytesToHex(encodedData)}`);
         await petcupWriter.write(encodedData);
         await new Promise((resolve) => setTimeout(resolve, 100));
     } catch (error) {
         log('[페트컵] 전송 오류: ' + error.message);
     }
+}
+
+function sendCustomPetcupCommand() {
+    const command = document.getElementById('petcupCustomCommand').value.trim();
+    if (!command) {
+        log('[페트컵] 직접 명령어가 비어 있습니다.');
+        return;
+    }
+    displayCommand(command);
+    log(`[전송] ${command}`);
+    writeToPetcup(command);
 }
 
 // ========================================
