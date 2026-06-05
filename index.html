@@ -17,17 +17,8 @@
                 <span id="petcupStatus">연결 안 됨</span>
             </div>
             <div style="margin: 8px 0 12px 20px">
-                <label>
-                    페트컵 종료문자:
-                    <select id="petcupLineEnding">
-                        <option value="crlf" selected>CRLF (\r\n)</option>
-                        <option value="lf">LF (\n)</option>
-                        <option value="cr">CR (\r)</option>
-                        <option value="none">없음</option>
-                    </select>
-                </label>
-                <input id="petcupCustomCommand" type="text" placeholder="직접 명령 예: 1:STATUS" />
-                <button onclick="sendCustomPetcupCommand()">직접 전송</button>
+                <input id="petcupCustomCommand" type="text" size="34" placeholder="직접 HEX 예: 01 03 00 00 00 0D 84 0F" />
+                <button onclick="sendCustomPetcupCommand()">HEX 직접 전송</button>
             </div>
             <div>
                 <strong>📡 레이더 센서 (COM9):</strong>

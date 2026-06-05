@@ -121,12 +121,187 @@ function bytesToHex(bytes) {
         .join(' ');
 }
 
-function getPetcupLineEnding() {
-    const lineEnding = document.getElementById('petcupLineEnding')?.value || 'crlf';
-    if (lineEnding === 'none') return '';
-    if (lineEnding === 'cr') return '\r';
-    if (lineEnding === 'lf') return '\n';
-    return '\r\n';
+function hexToBytes(hex) {
+    const cleanHex = hex.replace(/0x/gi, '').replace(/[^0-9a-f]/gi, '');
+    if (cleanHex.length === 0 || cleanHex.length % 2 !== 0) {
+        throw new Error('HEX 바이트 수가 맞지 않습니다.');
+    }
+
+    const bytes = [];
+    for (let i = 0; i < cleanHex.length; i += 2) {
+        bytes.push(parseInt(cleanHex.substring(i, i + 2), 16));
+    }
+    return new Uint8Array(bytes);
+}
+
+function calculateModbusCRC(bytes) {
+    let crc = 0xffff;
+
+    for (const byte of bytes) {
+        crc ^= byte;
+        for (let i = 0; i < 8; i++) {
+            if (crc & 0x0001) {
+                crc = (crc >> 1) ^ 0xa001;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+
+    return crc & 0xffff;
+}
+
+function appendModbusCRC(frame) {
+    const crc = calculateModbusCRC(frame);
+    return new Uint8Array([...frame, crc & 0xff, (crc >> 8) & 0xff]);
+}
+
+function getPetcupSlaveId() {
+    const id = parseInt(document.getElementById('deviceId').value, 10);
+    return Number.isInteger(id) && id >= 1 && id <= 247 ? id : 1;
+}
+
+function buildReadHoldingRegistersPacket(slaveId, startAddr, count) {
+    return appendModbusCRC([
+        slaveId,
+        0x03,
+        (startAddr >> 8) & 0xff,
+        startAddr & 0xff,
+        (count >> 8) & 0xff,
+        count & 0xff,
+    ]);
+}
+
+function buildWriteSingleRegisterPacket(slaveId, regAddr, value) {
+    return appendModbusCRC([
+        slaveId,
+        0x06,
+        (regAddr >> 8) & 0xff,
+        regAddr & 0xff,
+        (value >> 8) & 0xff,
+        value & 0xff,
+    ]);
+}
+
+function buildWriteMultipleRegistersPacket(slaveId, startAddr, values) {
+    const frame = [
+        slaveId,
+        0x10,
+        (startAddr >> 8) & 0xff,
+        startAddr & 0xff,
+        (values.length >> 8) & 0xff,
+        values.length & 0xff,
+        values.length * 2,
+    ];
+
+    for (const value of values) {
+        frame.push((value >> 8) & 0xff, value & 0xff);
+    }
+
+    return appendModbusCRC(frame);
+}
+
+const PETCUP_REG = {
+    DOOR_CMD: 0x0000,
+    DOOR_STATUS: 0x0001,
+    UV_CTRL: 0x0002,
+    PUMP_CTRL: 0x0003,
+    FAN1_CTRL: 0x0004,
+    FAN2_CTRL: 0x0005,
+    DOOR_SPEED_OPEN: 0x0009,
+    DOOR_SPEED_CLOSE: 0x000a,
+    SENSOR_OPEN: 0x000b,
+    SENSOR_CLOSE: 0x000c,
+};
+
+const PETCUP_REG_NAMES = [
+    'DOOR_CMD',
+    'DOOR_STATUS',
+    'UV_CTRL',
+    'PUMP_CTRL',
+    'FAN1_CTRL',
+    'FAN2_CTRL',
+    'INVERTER_CTRL',
+    'FWD_SIGNAL',
+    'REV_SIGNAL',
+    'DOOR_SPEED_OPEN',
+    'DOOR_SPEED_CLOSE',
+    'SENSOR_OPEN',
+    'SENSOR_CLOSE',
+];
+
+const PETCUP_COMMANDS = {
+    STOP: { reg: PETCUP_REG.DOOR_CMD, value: 0 },
+    OPEN: { reg: PETCUP_REG.DOOR_CMD, value: 1 },
+    CLOSE: { reg: PETCUP_REG.DOOR_CMD, value: 2 },
+    'UV:ON': { reg: PETCUP_REG.UV_CTRL, value: 1 },
+    'UV:OFF': { reg: PETCUP_REG.UV_CTRL, value: 0 },
+    'PUMP:ON': { reg: PETCUP_REG.PUMP_CTRL, value: 1 },
+    'PUMP:OFF': { reg: PETCUP_REG.PUMP_CTRL, value: 0 },
+    'FAN:ON': [
+        { reg: PETCUP_REG.FAN1_CTRL, value: 1 },
+        { reg: PETCUP_REG.FAN2_CTRL, value: 1 },
+    ],
+    'FAN:OFF': [
+        { reg: PETCUP_REG.FAN1_CTRL, value: 0 },
+        { reg: PETCUP_REG.FAN2_CTRL, value: 0 },
+    ],
+    'FAN1:ON': { reg: PETCUP_REG.FAN1_CTRL, value: 1 },
+    'FAN1:OFF': { reg: PETCUP_REG.FAN1_CTRL, value: 0 },
+    'FAN2:ON': { reg: PETCUP_REG.FAN2_CTRL, value: 1 },
+    'FAN2:OFF': { reg: PETCUP_REG.FAN2_CTRL, value: 0 },
+};
+
+function parsePetcupResponse(bytes) {
+    if (bytes.length < 5) return;
+
+    const payload = bytes.slice(0, -2);
+    const receivedCRC = bytes[bytes.length - 2] | (bytes[bytes.length - 1] << 8);
+    const calculatedCRC = calculateModbusCRC(payload);
+    if (receivedCRC !== calculatedCRC) {
+        log(`[페트컵] CRC 오류: received=0x${receivedCRC.toString(16)}, calculated=0x${calculatedCRC.toString(16)}`);
+        return;
+    }
+
+    const slaveId = bytes[0];
+    const functionCode = bytes[1];
+    if (functionCode & 0x80) {
+        log(`[페트컵] Modbus 예외 응답: ID=${slaveId}, FC=0x${(functionCode & 0x7f).toString(16)}, code=${bytes[2]}`);
+        return;
+    }
+
+    if (functionCode === 0x03 && bytes.length >= 5) {
+        const byteCount = bytes[2];
+        const values = [];
+        for (let i = 0; i < byteCount; i += 2) {
+            values.push((bytes[3 + i] << 8) | bytes[4 + i]);
+        }
+        log(`[페트컵] Read 응답 ID=${slaveId}: ${values.join(', ')}`);
+        if (values.length === PETCUP_REG_NAMES.length) {
+            log('[페트컵] 상태: ' + values.map((value, index) => `${PETCUP_REG_NAMES[index]}=${value}`).join(', '));
+        }
+    } else if (functionCode === 0x06 && bytes.length === 8) {
+        const regAddr = (bytes[2] << 8) | bytes[3];
+        const value = (bytes[4] << 8) | bytes[5];
+        log(`[페트컵] Write 응답 ID=${slaveId}: reg=0x${regAddr.toString(16).padStart(4, '0')}, value=${value}`);
+    } else if (functionCode === 0x10 && bytes.length === 8) {
+        const startAddr = (bytes[2] << 8) | bytes[3];
+        const count = (bytes[4] << 8) | bytes[5];
+        log(`[페트컵] Multi-write 응답 ID=${slaveId}: start=0x${startAddr.toString(16).padStart(4, '0')}, count=${count}`);
+    }
+}
+
+function getExpectedModbusResponseLength(buffer) {
+    if (buffer.length < 2) return null;
+
+    const functionCode = buffer[1];
+    if (functionCode & 0x80) return 5;
+    if (functionCode === 0x03) {
+        if (buffer.length < 3) return null;
+        return 3 + buffer[2] + 2;
+    }
+    if (functionCode === 0x06 || functionCode === 0x10) return 8;
+    return null;
 }
 
 async function connectPetcup() {
@@ -182,6 +357,7 @@ async function disconnectPetcup() {
 
 async function readPetcupData() {
     let buffer = '';
+    let modbusBuffer = [];
     const decoder = new TextDecoder();
     try {
         while (true) {
@@ -190,6 +366,16 @@ async function readPetcupData() {
             if (!value || value.length === 0) continue;
 
             log(`[페트컵 RX HEX] ${bytesToHex(value)}`);
+
+            modbusBuffer.push(...value);
+            while (modbusBuffer.length >= 5) {
+                const expectedLength = getExpectedModbusResponseLength(modbusBuffer);
+                if (!expectedLength || modbusBuffer.length < expectedLength) break;
+
+                const frame = new Uint8Array(modbusBuffer.slice(0, expectedLength));
+                parsePetcupResponse(frame);
+                modbusBuffer = modbusBuffer.slice(expectedLength);
+            }
 
             buffer += decoder.decode(value, { stream: true });
             let newlineIndex;
@@ -208,16 +394,14 @@ async function readPetcupData() {
     }
 }
 
-async function writeToPetcup(data) {
+async function writeToPetcup(packet) {
     if (!petcupWriter) {
         log('[페트컵] 포트가 연결되지 않았습니다.');
         return;
     }
     try {
-        const encoder = new TextEncoder();
-        const encodedData = encoder.encode(data + getPetcupLineEnding());
-        log(`[페트컵 TX HEX] ${bytesToHex(encodedData)}`);
-        await petcupWriter.write(encodedData);
+        log(`[페트컵 TX HEX] ${bytesToHex(packet)}`);
+        await petcupWriter.write(packet);
         await new Promise((resolve) => setTimeout(resolve, 100));
     } catch (error) {
         log('[페트컵] 전송 오류: ' + error.message);
@@ -225,14 +409,19 @@ async function writeToPetcup(data) {
 }
 
 function sendCustomPetcupCommand() {
-    const command = document.getElementById('petcupCustomCommand').value.trim();
-    if (!command) {
-        log('[페트컵] 직접 명령어가 비어 있습니다.');
+    const hex = document.getElementById('petcupCustomCommand').value.trim();
+    if (!hex) {
+        log('[페트컵] 직접 HEX가 비어 있습니다.');
         return;
     }
-    displayCommand(command);
-    log(`[전송] ${command}`);
-    writeToPetcup(command);
+    try {
+        const packet = hexToBytes(hex);
+        displayCommand(bytesToHex(packet));
+        log('[전송] 직접 HEX');
+        writeToPetcup(packet);
+    } catch (error) {
+        log('[페트컵] 직접 HEX 오류: ' + error.message);
+    }
 }
 
 // ========================================
@@ -428,21 +617,40 @@ async function writeToServo(packetArray) {
 // ========================================
 
 function sendCommand(cmd) {
-    const deviceId = document.getElementById('deviceId').value;
-    const command = `${deviceId}:${cmd}`;
-    displayCommand(command);
-    log(`[전송] ${command}`);
-    writeToPetcup(command);
+    const slaveId = getPetcupSlaveId();
+
+    if (cmd === 'STATUS') {
+        const packet = buildReadHoldingRegistersPacket(slaveId, 0x0000, PETCUP_REG_NAMES.length);
+        displayCommand(`Modbus ID ${slaveId}: READ ALL STATUS`);
+        log('[전송] 전체 상태 읽기');
+        writeToPetcup(packet);
+        return;
+    }
+
+    const command = PETCUP_COMMANDS[cmd];
+    if (!command) {
+        log(`[페트컵] 지원하지 않는 명령: ${cmd}`);
+        return;
+    }
+
+    const commands = Array.isArray(command) ? command : [command];
+    displayCommand(`Modbus ID ${slaveId}: ${cmd}`);
+    log(`[전송] ${cmd}`);
+
+    for (const item of commands) {
+        const packet = buildWriteSingleRegisterPacket(slaveId, item.reg, item.value);
+        writeToPetcup(packet);
+    }
 }
 
 function setSpeed() {
-    const deviceId = document.getElementById('deviceId').value;
-    const speedOpen = document.getElementById('speedOpen').value;
-    const speedClose = document.getElementById('speedClose').value;
-    const command = `${deviceId}:SETSPEED:${speedOpen}:${speedClose}`;
-    displayCommand(command);
-    log(`[전송] ${command}`);
-    writeToPetcup(command);
+    const slaveId = getPetcupSlaveId();
+    const speedOpen = Math.max(0, Math.min(255, parseInt(document.getElementById('speedOpen').value, 10) || 0));
+    const speedClose = Math.max(0, Math.min(255, parseInt(document.getElementById('speedClose').value, 10) || 0));
+    const packet = buildWriteMultipleRegistersPacket(slaveId, PETCUP_REG.DOOR_SPEED_OPEN, [speedOpen, speedClose]);
+    displayCommand(`Modbus ID ${slaveId}: SETSPEED ${speedOpen}/${speedClose}`);
+    log(`[전송] 속도 설정: open=${speedOpen}, close=${speedClose}`);
+    writeToPetcup(packet);
 }
 
 // 레이더 명령
