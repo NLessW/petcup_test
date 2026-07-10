@@ -205,6 +205,8 @@ const PETCUP_REG = {
     FAN1_CTRL: 0x0004,
     FAN2_CTRL: 0x0005,
     INVERTER_CTRL: 0x0006,
+    FWD_SIGNAL: 0x0007,
+    REV_SIGNAL: 0x0008,
     DOOR_SPEED_OPEN: 0x0009,
     DOOR_SPEED_CLOSE: 0x000a,
     SENSOR_OPEN: 0x000b,
@@ -235,8 +237,26 @@ const PETCUP_COMMANDS = {
     'UV:OFF': { reg: PETCUP_REG.UV_CTRL, value: 0 },
     'PUMP:ON': { reg: PETCUP_REG.PUMP_CTRL, value: 1 },
     'PUMP:OFF': { reg: PETCUP_REG.PUMP_CTRL, value: 0 },
-    'INVERTER:ON': { reg: PETCUP_REG.INVERTER_CTRL, value: 1 },
-    'INVERTER:OFF': { reg: PETCUP_REG.INVERTER_CTRL, value: 0 },
+    'INVERTER:ON': [
+        { reg: PETCUP_REG.REV_SIGNAL, value: 0 },
+        { reg: PETCUP_REG.FWD_SIGNAL, value: 1 },
+        { reg: PETCUP_REG.INVERTER_CTRL, value: 1 },
+    ],
+    'INVERTER:OFF': [
+        { reg: PETCUP_REG.INVERTER_CTRL, value: 0 },
+        { reg: PETCUP_REG.FWD_SIGNAL, value: 0 },
+        { reg: PETCUP_REG.REV_SIGNAL, value: 0 },
+    ],
+    'FWD:ON': [
+        { reg: PETCUP_REG.REV_SIGNAL, value: 0 },
+        { reg: PETCUP_REG.FWD_SIGNAL, value: 1 },
+    ],
+    'FWD:OFF': { reg: PETCUP_REG.FWD_SIGNAL, value: 0 },
+    'REV:ON': [
+        { reg: PETCUP_REG.FWD_SIGNAL, value: 0 },
+        { reg: PETCUP_REG.REV_SIGNAL, value: 1 },
+    ],
+    'REV:OFF': { reg: PETCUP_REG.REV_SIGNAL, value: 0 },
     'FAN:ON': [
         { reg: PETCUP_REG.FAN1_CTRL, value: 1 },
         { reg: PETCUP_REG.FAN2_CTRL, value: 1 },
@@ -617,7 +637,7 @@ async function writeToServo(packetArray) {
 // 명령 함수
 // ========================================
 
-function sendCommand(cmd) {
+async function sendCommand(cmd) {
     const slaveId = getPetcupSlaveId();
 
     if (cmd === 'STATUS') {
@@ -640,7 +660,7 @@ function sendCommand(cmd) {
 
     for (const item of commands) {
         const packet = buildWriteSingleRegisterPacket(slaveId, item.reg, item.value);
-        writeToPetcup(packet);
+        await writeToPetcup(packet);
     }
 }
 
