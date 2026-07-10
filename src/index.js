@@ -661,7 +661,7 @@ function requestRadarData() {
 // XL430 서보 명령
 function moveForward() {
     const id = SERVO_DXL_ID;
-    const angle = 268.3;
+    const angle = 179;
     // 각도를 위치값으로 변환 (0-360° → 0-4095)
     const position = Math.round((angle / 360) * 4095);
     const packet = buildPositionPacket(id, position);
@@ -672,7 +672,7 @@ function moveForward() {
 
 function moveBackward() {
     const id = SERVO_DXL_ID;
-    const angle = 323;
+    const angle = 225;
     // 각도를 위치값으로 변환 (0-360° → 0-4095)
     const position = Math.round((angle / 360) * 4095);
     const packet = buildPositionPacket(id, position);
@@ -684,7 +684,7 @@ function moveBackward() {
 // 그리퍼 명령
 function openGripper() {
     const id = GRIPPER_DXL_ID;
-    const angle = 160;
+    const angle = 198;
     const position = Math.round((angle / 360) * 4095);
     const packet = buildPositionPacket(id, position);
     log(`[그리퍼] ID ${id} 열기: ${angle}° → 위치 ${position}`);
@@ -694,7 +694,7 @@ function openGripper() {
 
 function closeGripper() {
     const id = GRIPPER_DXL_ID;
-    const angle = 184;
+    const angle = 225;
     const position = Math.round((angle / 360) * 4095);
     const packet = buildPositionPacket(id, position);
     log(`[그리퍼] ID ${id} 닫기: ${angle}° → 위치 ${position}`);
