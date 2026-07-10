@@ -28,8 +28,8 @@ const ADDR_GOAL_POSITION = 116;
 const ADDR_PRESENT_POSITION = 132;
 const ADDR_MOVING = 122;
 
-const SERVO_DXL_ID = 1;
-const GRIPPER_DXL_ID = 2;
+const SERVO_DXL_ID = 2;
+const GRIPPER_DXL_ID = 1;
 
 // 명령어
 const INST_PING = 0x01;
