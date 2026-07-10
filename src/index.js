@@ -204,6 +204,7 @@ const PETCUP_REG = {
     PUMP_CTRL: 0x0003,
     FAN1_CTRL: 0x0004,
     FAN2_CTRL: 0x0005,
+    INVERTER_CTRL: 0x0006,
     DOOR_SPEED_OPEN: 0x0009,
     DOOR_SPEED_CLOSE: 0x000a,
     SENSOR_OPEN: 0x000b,
@@ -234,6 +235,7 @@ const PETCUP_COMMANDS = {
     'UV:OFF': { reg: PETCUP_REG.UV_CTRL, value: 0 },
     'PUMP:ON': { reg: PETCUP_REG.PUMP_CTRL, value: 1 },
     'PUMP:OFF': { reg: PETCUP_REG.PUMP_CTRL, value: 0 },
+    'INVERTER:ON': { reg: PETCUP_REG.INVERTER_CTRL, value: 1 },
     'FAN:ON': [
         { reg: PETCUP_REG.FAN1_CTRL, value: 1 },
         { reg: PETCUP_REG.FAN2_CTRL, value: 1 },
