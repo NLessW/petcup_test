@@ -1,4 +1,4 @@
-// 페트컵 제어 포트 (COM8 RS-485)
+// 페트컵 제어 포트 (COM5 RS-485)
 let petcupPort = null;
 let petcupReader = null;
 let petcupWriter = null;
@@ -27,6 +27,9 @@ const ADDR_TORQUE_ENABLE = 64;
 const ADDR_GOAL_POSITION = 116;
 const ADDR_PRESENT_POSITION = 132;
 const ADDR_MOVING = 122;
+
+const SERVO_DXL_ID = 1;
+const GRIPPER_DXL_ID = 2;
 
 // 명령어
 const INST_PING = 0x01;
@@ -112,7 +115,7 @@ function buildPositionPacket(id, position) {
 }
 
 // ========================================
-// 페트컵 제어 (COM8 RS-485)
+// 페트컵 제어 (COM5 RS-485)
 // ========================================
 
 function bytesToHex(bytes) {
@@ -173,14 +176,7 @@ function buildReadHoldingRegistersPacket(slaveId, startAddr, count) {
 }
 
 function buildWriteSingleRegisterPacket(slaveId, regAddr, value) {
-    return appendModbusCRC([
-        slaveId,
-        0x06,
-        (regAddr >> 8) & 0xff,
-        regAddr & 0xff,
-        (value >> 8) & 0xff,
-        value & 0xff,
-    ]);
+    return appendModbusCRC([slaveId, 0x06, (regAddr >> 8) & 0xff, regAddr & 0xff, (value >> 8) & 0xff, value & 0xff]);
 }
 
 function buildWriteMultipleRegistersPacket(slaveId, startAddr, values) {
@@ -287,7 +283,9 @@ function parsePetcupResponse(bytes) {
     } else if (functionCode === 0x10 && bytes.length === 8) {
         const startAddr = (bytes[2] << 8) | bytes[3];
         const count = (bytes[4] << 8) | bytes[5];
-        log(`[페트컵] Multi-write 응답 ID=${slaveId}: start=0x${startAddr.toString(16).padStart(4, '0')}, count=${count}`);
+        log(
+            `[페트컵] Multi-write 응답 ID=${slaveId}: start=0x${startAddr.toString(16).padStart(4, '0')}, count=${count}`,
+        );
     }
 }
 
@@ -660,9 +658,9 @@ function requestRadarData() {
     writeToRadar(command);
 }
 
-// XL430 서보 명령 (ID 2)
+// XL430 서보 명령
 function moveForward() {
-    const id = 2;
+    const id = SERVO_DXL_ID;
     const angle = 268.3;
     // 각도를 위치값으로 변환 (0-360° → 0-4095)
     const position = Math.round((angle / 360) * 4095);
@@ -673,7 +671,7 @@ function moveForward() {
 }
 
 function moveBackward() {
-    const id = 2;
+    const id = SERVO_DXL_ID;
     const angle = 323;
     // 각도를 위치값으로 변환 (0-360° → 0-4095)
     const position = Math.round((angle / 360) * 4095);
@@ -683,9 +681,9 @@ function moveBackward() {
     document.getElementById('servoData').textContent = `서보: 뒤로 (${angle}°)`;
 }
 
-// 그리퍼 명령 (ID 1)
+// 그리퍼 명령
 function openGripper() {
-    const id = 1;
+    const id = GRIPPER_DXL_ID;
     const angle = 160;
     const position = Math.round((angle / 360) * 4095);
     const packet = buildPositionPacket(id, position);
@@ -695,7 +693,7 @@ function openGripper() {
 }
 
 function closeGripper() {
-    const id = 1;
+    const id = GRIPPER_DXL_ID;
     const angle = 184;
     const position = Math.round((angle / 360) * 4095);
     const packet = buildPositionPacket(id, position);
@@ -705,7 +703,7 @@ function closeGripper() {
 }
 
 function enableGripper() {
-    const id = 1;
+    const id = GRIPPER_DXL_ID;
     const packet = buildTorquePacket(id, true);
     log(`[그리퍼] ID ${id} 토크 활성화`);
     writeToServo(packet);
@@ -713,7 +711,7 @@ function enableGripper() {
 }
 
 function disableGripper() {
-    const id = 1;
+    const id = GRIPPER_DXL_ID;
     const packet = buildTorquePacket(id, false);
     log(`[그리퍼] ID ${id} 토크 비활성화`);
     writeToServo(packet);
@@ -721,7 +719,7 @@ function disableGripper() {
 }
 
 function enableServo() {
-    const id = 2;
+    const id = SERVO_DXL_ID;
     const packet = buildTorquePacket(id, true);
     log(`[서보] ID ${id} 토크 활성화`);
     writeToServo(packet);
@@ -729,7 +727,7 @@ function enableServo() {
 }
 
 function disableServo() {
-    const id = 2;
+    const id = SERVO_DXL_ID;
     const packet = buildTorquePacket(id, false);
     log(`[서보] ID ${id} 토크 비활성화`);
     writeToServo(packet);
