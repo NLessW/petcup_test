@@ -236,6 +236,7 @@ const PETCUP_COMMANDS = {
     'PUMP:ON': { reg: PETCUP_REG.PUMP_CTRL, value: 1 },
     'PUMP:OFF': { reg: PETCUP_REG.PUMP_CTRL, value: 0 },
     'INVERTER:ON': { reg: PETCUP_REG.INVERTER_CTRL, value: 1 },
+    'INVERTER:OFF': { reg: PETCUP_REG.INVERTER_CTRL, value: 0 },
     'FAN:ON': [
         { reg: PETCUP_REG.FAN1_CTRL, value: 1 },
         { reg: PETCUP_REG.FAN2_CTRL, value: 1 },
